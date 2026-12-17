@@ -37,7 +37,7 @@ umask 022
 PATH=/usr/bin:/bin:/usr/sbin:/sbin
 export PATH
 
-SHIELD_VERSION=3.0.1
+SHIELD_VERSION=3.0.2
 # Optional: the public raw URL of this script, so check mode can print a copy-paste curl
 # command when run via a pipe. Printed only; never fetched.
 SHIELD_URL='https://andrewschreiber.github.io/uscwoap/helper'
@@ -232,14 +232,18 @@ verify() {
 	while :; do
 		override_on_disk
 		_od=$?
-		[ "$_od" -eq 1 ] && [ "$_n" -lt 12 ] || break
+		[ "$_od" -eq 1 ] && [ "$_n" -lt 20 ] || break
 		_n=$((_n + 1))
 		sleep 0.25 2>/dev/null || sleep 1
 	done
 	case $_od in
 	0) row "override store:" "PASS: persisted in $OVERRIDE_DB (survives reboot on SIP-off)" ;;
 	2) row "override store:" "WARN: $OVERRIDE_DB not found (launchd reports the override; this macOS keeps it elsewhere)" ;;
-	*) row "override store:" "WARN: not yet visible in $OVERRIDE_DB (launchd may write it lazily)" ;;
+	*)
+		row "override store:" "FAIL: NOT DURABLE: not in $OVERRIDE_DB after 5s (something blocks the write; a reboot re-arms the bug)"
+		_ok=1
+		NOT_DURABLE=1
+		;;
 	esac
 	if target_loaded; then
 		row "unloaded:" "FAIL: $TARGET is still loaded"
@@ -360,6 +364,12 @@ do_protect() {
 		return 0
 	fi
 	say ""
+	if [ -n "${NOT_DURABLE:-}" ]; then
+		say "NOT DURABLE: $TARGET is off for this boot only. launchd did not persist the override, so the"
+		say "daemon comes back at the next reboot. Find what blocks writes to $OVERRIDE_DB (a security"
+		say "kext or EDR), or update to macOS 27.2+. Re-run after every reboot meanwhile: $(self_cmd protect)"
+		return 2
+	fi
 	say "VERIFICATION FAILED. See above."
 	return 2
 }
